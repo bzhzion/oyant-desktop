@@ -7,6 +7,9 @@ et ce projet adhere au [Semantic Versioning](https://semver.org/lang/fr/).
 
 ## [Unreleased]
 
+### Modifié
+- Publication apt/pacman déplacée vers les reusable workflows `bzhzion/workflows` (`publish-apt.yml`/`publish-pacman.yml`), partagés avec hae-app/beammeup/magic-osc : plus de logique dupliquée, seule la clé SSH reste propre à ce dépôt.
+
 ### Ajouté
 
 - **Transcrire un fichier audio en le déposant dans la fenêtre** (wav, mp3, ogg, flac ; wav

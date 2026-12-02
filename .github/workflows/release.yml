@@ -352,130 +352,30 @@ jobs:
           name: oyant-${{ matrix.cible }}
           path: diffusion/*
 
-  # ── Depot apt (axolotl, /opt/apt) ─────────────────────────────────────────────────
+  # ── Depot apt et pacman (axolotl) ──────────────────────────────────────────────────
   #
   # ⛔ **Sur un TAG seulement**, comme la publication GitHub : un `workflow_dispatch` construit et
-  # depose les artefacts sans rien publier nulle part. Le motif a deja ete paye sur `justmakeq`,
-  # ou ni l'envoi R2 ni la publication apt n'avaient de condition avant le 2026-09-08 : tester le
-  # workflow n'y etait donc pas possible sans consequence.
+  # depose les artefacts sans rien publier nulle part.
   #
-  # ⚠️ **Cle DEDIEE a commande forcee, et pas la cle d'acces general a axolotl.** Le parc admet les
-  # deux (`justmakeq` et `hae-app` utilisent la seconde parce qu'ils sont prives), mais celle-ci ne
-  # peut STRICTEMENT rien faire d'autre que publier un paquet nomme `oyant` : pas de shell, pas
-  # de lecture de fichier, pas de redirection de port. Ses trois modes de refus ont ete prouves le
-  # 2026-09-21 avant qu'elle soit gardee. Si ce depot devient public un jour, rien ne change.
+  # Reusable workflows partages avec hae-app/beammeup/magic-osc (bzhzion/workflows) : seule la
+  # cle SSH differe (DEDIEE a commande forcee, ne publie STRICTEMENT que le paquet `oyant`/
+  # `oyant-bin`, trois modes de refus prouves le 2026-09-21). `ubuntu-latest` ici est le meme
+  # choix assume qu'avant la fusion : depot public, cout des minutes negligeable.
   apt:
     name: Depot apt
     needs: construire
     if: github.ref_type == 'tag'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          name: oyant-linux-x64
-          path: diffusion
+    uses: bzhzion/workflows/.github/workflows/publish-apt.yml@main
+    secrets: inherit
 
-      - name: Publier le paquet
-        env:
-          CLE: ${{ secrets.AXOLOTL_APT_KEY }}
-          HOTE: ${{ secrets.AXOLOTL_HOST }}
-          UTILISATEUR: ${{ secrets.AXOLOTL_USER }}
-        run: |
-          paquet=$(find diffusion -name '*.deb' | head -1)
-          if [ -z "$paquet" ]; then
-            echo "::error::aucun .deb dans les artefacts"
-            exit 1
-          fi
-          echo "$CLE" > /tmp/cle_apt
-          chmod 600 /tmp/cle_apt
-
-          # ⚠️ Le `.deb` part sur l'ENTREE STANDARD : la commande forcee le lit la, verifie son
-          # nom, puis appelle `reprepro`. Aucun chemin de fichier n'est transmis, donc aucun
-          # chemin ne peut etre detourne.
-          ssh -i /tmp/cle_apt -o StrictHostKeyChecking=no -o BatchMode=yes \
-              "$UTILISATEUR@$HOTE" < "$paquet"
-          rm -f /tmp/cle_apt
-          echo "Publie sur https://apt.breizhzion.com"
-
-  # ── Depot pacman (axolotl, /opt/pacman) ───────────────────────────────────────────
-  #
-  # Memes regles que le depot apt : tag seulement, cle dediee a commande forcee qui ne publie
-  # qu'un paquet nomme `oyant-bin`, ses trois modes de refus prouves le 2026-09-21.
-  #
-  # ⚠️ **Le paquet se construit dans un conteneur Arch, et les fichiers y entrent par `docker cp`
-  # et pas par `-v`.** Un montage lie la construction aux permissions de l'hote, ce qui a deja
-  # coute sur les runners du parc ; une copie ne suppose rien de l'hote.
-  #
-  # ⚠️ **`makepkg` ne telecharge pas les `source` du PKGBUILD** : il trouve `oyant` et
-  # `oyant.png` deja poses sous ces noms exacts dans le repertoire de construction et les prend
-  # tels quels. C'est indispensable, ce depot etant prive.
-  # ⚠️ **`ubuntu-latest` et pas un runner maison, contrairement aux jobs de construction**, et
-  # c'est un ecart assume plutot qu'un oubli. Le motif de la regle est le cout des minutes sur un
-  # depot prive ; ces deux jobs de publication pesent environ deux minutes et demie de Linux par
-  # tag, facture au taux le plus bas. En face, faire tourner celui-ci en local demanderait
-  # d'ajouter le compte du runner au groupe `docker` sur `fugu` (mesure le 2026-09-21 : Docker y
-  # est installe, le compte n'est pas dans le groupe), donc de MODIFIER une machine pour une
-  # economie negligeable.
   pacman:
     name: Depot pacman
     needs: construire
     if: github.ref_type == 'tag'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v4
-        with:
-          name: oyant-linux-x64
-          path: diffusion
-
-      - name: Preparer le PKGBUILD
-        run: |
-          python3 scripts/preparer-pkgbuild.py \
-            --version "${GITHUB_REF_NAME#v}" \
-            --binaire diffusion/oyant-linux-x64 \
-            --destination construction-arch
-
-      - name: Construire le paquet Arch
-        run: |
-          docker run -d --name batisseur-arch archlinux:base-devel sleep 900
-          docker exec batisseur-arch useradd -m batisseur
-          docker cp construction-arch batisseur-arch:/home/batisseur/construction
-          docker exec batisseur-arch chown -R batisseur:batisseur /home/batisseur/construction
-
-          # ⚠️ Les quatre dependances sont VERIFIEES contre les depots Arch a chaque construction,
-          # et la liste est DERIVEE du PKGBUILD plutot que recopiee ici : un nom de paquet qui
-          # disparait ou change amont ferait sinon une installation qui reussit et une
-          # application qui refuse de demarrer en nommant un `.so`, loin de sa cause.
-          docker exec batisseur-arch pacman -Sy --noconfirm >/dev/null
-          docker exec -w /home/batisseur/construction batisseur-arch \
-            bash -c 'source PKGBUILD && pacman -Si "${depends[@]}" >/dev/null'
-
-          # `--nodeps` parce que la verification ci-dessus suffit : ce paquet repackage un binaire
-          # deja lie, rien n'est compile ici, et installer webkit2gtk pour rien couterait des
-          # centaines de megaoctets a chaque tag.
-          docker exec -u batisseur -w /home/batisseur/construction batisseur-arch makepkg -f --nodeps
-          nom=$(docker exec -u batisseur -w /home/batisseur/construction batisseur-arch \
-                  bash -c 'ls -1 *.pkg.tar.zst' | tr -d '\r')
-          docker cp "batisseur-arch:/home/batisseur/construction/$nom" "$nom"
-          docker rm -f batisseur-arch
-          echo "PAQUET=$nom" >> "$GITHUB_ENV"
-
-      - name: Publier le paquet
-        env:
-          CLE: ${{ secrets.AXOLOTL_PACMAN_KEY }}
-          HOTE: ${{ secrets.AXOLOTL_HOST }}
-          UTILISATEUR: ${{ secrets.AXOLOTL_USER }}
-        run: |
-          echo "$CLE" > /tmp/cle_pacman
-          chmod 600 /tmp/cle_pacman
-
-          # ⚠️ Comme pour l'apt : le paquet part sur l'ENTREE STANDARD. La commande forcee lit le
-          # nom dans `.PKGINFO` et RECONSTRUIT le nom de fichier, donc aucun chemin fourni ici ne
-          # peut ecrire ailleurs que dans le depot.
-          ssh -i /tmp/cle_pacman -o StrictHostKeyChecking=no -o BatchMode=yes \
-              "$UTILISATEUR@$HOTE" < "$PAQUET"
-          rm -f /tmp/cle_pacman
-          echo "Publie sur https://pacman.breizhzion.com"
+    uses: bzhzion/workflows/.github/workflows/publish-pacman.yml@main
+    with:
+      produit: oyant
+    secrets: inherit
 
   # ── Telechargement public (R2, dl.breizhzion.com) ─────────────────────────────────
   #
