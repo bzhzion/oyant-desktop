@@ -150,7 +150,7 @@ jobs:
         # « Permission denied ». Un `env:` d'etape ne suffit pas, la variable n'atteint pas le
         # script. Piege deja rencontre sur hae-app et justmakeq.
         with:
-          node-version: 20
+          node-version: 24
 
       - name: Dependances systeme Tauri si absentes (Linux)
         if: matrix.nom == 'linux'
