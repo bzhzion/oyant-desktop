@@ -218,10 +218,38 @@ jobs:
       # `build.rs` prevoit cette variable comme premier niveau de resolution, precisement pour
       # que la CI puisse trancher, et elle rend la version independante de la proprete de l'arbre.
       # Le `v` initial est retire par `build.rs` lui-meme.
+      # Signature macOS : Tauri importe le certificat dans un trousseau temporaire, signe puis
+      # notarise pendant `tauri build` (pas besoin de manipuler le trousseau a la main). Sans
+      # effet sur Linux/Windows, ces variables n'y sont lues par rien.
       - name: Compiler
         env:
           OYANT_VERSION: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERT_P12 }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERT_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: "Developer ID Application: ASS Breizhzion (${{ secrets.APPLE_TEAM_ID }})"
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_NOTARY_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: npm run tauri build
+
+      # Signature Windows (Azure Trusted Signing), meme compte que hae-app/beammeup. Seul
+      # l'installateur NSIS est signe, le binaire nu ne l'est jamais (il n'est pas distribue seul).
+      - name: Signer l'installateur Windows (Azure Trusted Signing)
+        if: matrix.nom == 'windows'
+        uses: azure/artifact-signing-action@v2
+        with:
+          azure-tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          azure-client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          azure-client-secret: ${{ secrets.AZURE_CLIENT_SECRET }}
+          endpoint: https://weu.codesigning.azure.net/
+          signing-account-name: breizhzion-signing
+          certificate-profile-name: breizhzion-public
+          files-folder: src-tauri/target/release/bundle/nsis
+          files-folder-filter: exe
+          files-folder-recurse: false
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
 
       # ⛔ Dedoublee par systeme : **`unraid-windows` n'a pas Git Bash**, donc `shell: bash` y rend
       # `bash: command not found`, alors que `office-windows` l'a. Les deux runners portent les
@@ -290,6 +318,18 @@ jobs:
             version="$(./src-tauri/target/release/${{ matrix.binaire }} --version)"
             python3 scripts/preparer-archive-linux.py --version "$version" \
               --binaire "diffusion/oyant-${{ matrix.cible }}" --destination diffusion
+          fi
+
+          # ⛔ Le binaire nu n'est pas signe/notarise : seul le DMG l'est (Tauri signe pendant le
+          # bundling). Le publier a cote du binaire brut, jamais a sa place : un utilisateur qui
+          # double-clique le binaire nu se heurte a Gatekeeper sans explication.
+          if [ "${{ matrix.nom }}" = "macos" ]; then
+            dmg=$(find src-tauri/target/release/bundle/dmg -name '*.dmg' | head -1)
+            if [ -z "$dmg" ]; then
+              echo "::error::aucun .dmg produit, alors que bundle.targets vaut 'all'"
+              exit 1
+            fi
+            cp "$dmg" "diffusion/Oyant-${{ matrix.cible }}.dmg"
           fi
 
       - name: Renommer pour la publication (Windows)
@@ -493,19 +533,25 @@ jobs:
           rpm=$(find diffusion -name '*.rpm' | head -1)
           appimage=$(find diffusion -name '*.AppImage' | head -1)
           archive=$(find diffusion -name '*-linux-x64.tar.gz' | head -1)
-          for f in "$setup" "$paquet" "$rpm" "$appimage" "$archive"; do
+          dmg=$(find diffusion -name '*.dmg' | head -1)
+          for f in "$setup" "$paquet" "$rpm" "$appimage" "$archive" "$dmg"; do
             if [ -z "$f" ]; then
               echo "::error::un artefact attendu manque dans les telechargements"
               exit 1
             fi
           done
 
-          # Nom fixe ET copie versionnee pour Windows. ⛔ La copie versionnee n'est pas une
-          # precaution theorique : un manifest winget porte le SHA256 de l'installateur, donc
+          # Nom fixe ET copie versionnee pour Windows et macOS. ⛔ La copie versionnee n'est pas
+          # une precaution theorique : un manifest winget porte le SHA256 de l'installateur, donc
           # ecraser le nom fixe invalide l'empreinte de toutes les versions deja publiees, et le
           # canal casse **a la release suivante** et pas a la publication.
           for nom in "Oyant-Setup-x64.exe" "Oyant-Setup-x64-$version.exe"; do
             aws s3 cp "$setup" "$DEPOT/$nom" --endpoint-url "$r2" \
+              --content-type application/octet-stream
+          done
+
+          for nom in "Oyant-macOS-arm64.dmg" "Oyant-macOS-arm64-$version.dmg"; do
+            aws s3 cp "$dmg" "$DEPOT/$nom" --endpoint-url "$r2" \
               --content-type application/octet-stream
           done
 
@@ -559,6 +605,11 @@ jobs:
           fichiers["windows_x64"] = {
               "url": f"{base}/Oyant-Setup-x64.exe",
               "versioned_url": f"{base}/Oyant-Setup-x64-{version}.exe",
+              "version": version,
+          }
+          fichiers["macos_arm64"] = {
+              "url": f"{base}/Oyant-macOS-arm64.dmg",
+              "versioned_url": f"{base}/Oyant-macOS-arm64-{version}.dmg",
               "version": version,
           }
           # ⚠️ `linux_x64` reste le `.deb` : c'est la cle que les sites lisent deja. Les autres
