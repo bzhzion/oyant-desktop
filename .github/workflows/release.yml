@@ -365,7 +365,7 @@ jobs:
     name: Depot apt
     needs: construire
     if: github.ref_type == 'tag'
-    uses: bzhzion/workflows/.github/workflows/publish-apt.yml@main
+    uses: bzhzion/workflows-public/.github/workflows/publish-apt.yml@main
     with:
       tag: ${{ github.ref_name }}
     secrets: inherit
@@ -374,7 +374,7 @@ jobs:
     name: Depot pacman
     needs: construire
     if: github.ref_type == 'tag'
-    uses: bzhzion/workflows/.github/workflows/publish-pacman.yml@main
+    uses: bzhzion/workflows-public/.github/workflows/publish-pacman.yml@main
     with:
       tag: ${{ github.ref_name }}
       produit: oyant
