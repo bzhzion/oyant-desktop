@@ -15,6 +15,7 @@ et ce projet adhere au [Semantic Versioning](https://semver.org/lang/fr/).
 - `packaging/pacman/oyant-bin/PKGBUILD` : tri de version pour pacman, le tiret est retiré et non remplacé par `_` (qui trie après la version stable au lieu d'avant pour un `beta`/`rc`). Correction faite sur `bzhzion/justmakeq`, propagée ici.
 
 ### Ajouté
+- **Analyse de securite** (`.github/workflows/securite.yml`, workflow partage `security-scan.yml`) : failles connues des dependances et des images, deux fois par semaine et a chaque push ; une faille nouvelle ou une panne part en notification ntfy.
 
 - **Transcrire un fichier audio en le déposant dans la fenêtre** (wav, mp3, ogg, flac ; wav
   seulement avec SenseVoice). Les fichiers passent un par un, avec les réglages de la dictée
