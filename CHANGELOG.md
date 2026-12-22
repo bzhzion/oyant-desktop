@@ -8,6 +8,7 @@ et ce projet adhere au [Semantic Versioning](https://semver.org/lang/fr/).
 ## [Unreleased]
 
 ### Modifié
+- Adresse du siège de l'association : 2 rue Maria Casarès, 69100 Villeurbanne (nouveau SIRET 488 930 819 00047).
 - Publication apt/pacman déplacée vers les reusable workflows `bzhzion/workflows` (`publish-apt.yml`/`publish-pacman.yml`), partagés avec hae-app/beammeup/magic-osc : plus de logique dupliquée, seule la clé SSH reste propre à ce dépôt.
 
 ### Corrigé
